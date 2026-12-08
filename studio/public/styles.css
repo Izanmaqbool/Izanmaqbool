@@ -51,6 +51,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .dot.ok { background: var(--ok); }
 .dot.nologin { background: var(--warn); }
 .dot.missing { background: var(--bad); }
+.dot.optional { background: #4a4a50; }
 .cli-help { font-family: var(--mono); font-size: 11px; color: var(--muted); padding: 2px 6px 6px 21px; word-break: break-all; }
 .cli-help code { color: var(--text); user-select: all; }
 
@@ -77,6 +78,8 @@ select.input { padding: 5px 8px; }
 .empty { height: 100%; display: grid; place-items: center; text-align: center; }
 .work { max-width: 1040px; margin: 0 auto; padding: 18px 24px 32px; display: flex; flex-direction: column; gap: 14px; }
 .work-head { display: flex; justify-content: space-between; align-items: flex-end; }
+.writer { display: flex; align-items: center; gap: 8px; }
+.select-sm { width: auto; padding: 3px 6px; font-size: 12px; }
 .proj-name { font-size: 16px; font-weight: 600; }
 
 .progress { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }

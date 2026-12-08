@@ -3,7 +3,7 @@
 A local web app that runs **Gemini CLI**, **Codex CLI** and **Claude Code CLI** as one 4-step pipeline for vertical 3D Shorts. It uses the accounts you are already logged into in each CLI. It needs no API keys.
 
 ```
-1. Research (Gemini)  →  2. Script (Codex)  →  3. Build & QA (Claude ⇄ Gemini)  →  4. Render (Claude)
+1. Research (Gemini)  →  2. Script (Codex, or Gemini)  →  3. Build & QA (Claude ⇄ Gemini)  →  4. Render (Claude)
 ```
 
 ## Setup (Windows, macOS or Linux)
@@ -16,15 +16,15 @@ gemini --version
 codex --version
 claude --version
 
-# 2. Install whatever is missing (one line each)
+# 2. Install whatever is missing (one line each). Codex is optional.
 npm install -g @google/gemini-cli
-npm install -g @openai/codex
 npm install -g @anthropic-ai/claude-code
+npm install -g @openai/codex          # optional, later
 
 # 3. Log in once with your account (not an API key)
 gemini          # choose "Login with Google", then /quit
-codex login     # signs in with ChatGPT in the browser
 claude          # run /login, then /exit
+codex login     # optional: signs in with ChatGPT in the browser
 
 # 4. Start Studio
 cd studio
@@ -35,14 +35,35 @@ npm start       # http://localhost:3456
 
 On Windows you can double-click `start-studio.bat` instead of step 4.
 
-Set `blenderPath` in `studio.config.json` to your Blender executable, for example `C:\\Program Files\\Blender Foundation\\Blender 4.2\\blender.exe`.
+Set `blenderPath` in `studio.config.json` to your Blender executable. In JSON, write backslashes twice or use forward slashes: `"C:/Program Files/Blender Foundation/Blender 4.2/blender.exe"`.
+
+On Windows, Claude Code needs [Git for Windows](https://git-scm.com/download/win) installed, because its Bash tool runs in Git Bash.
+
+## Script writer (Codex is optional)
+
+The **Script writer** menu at the top right of a project picks who writes `script.md` in Step 2:
+
+- **Auto** (default): Codex if it is installed and logged in, otherwise Gemini. Install Codex later, click **recheck** under CLIs, and Auto switches to Codex.
+- **Gemini** or **Codex**: always use that one.
+
+The choice is saved as `scriptAgent` in `studio.config.json`. Both use the same prompt, `prompts/script.md`.
+
+## Windows notes
+
+Studio never runs the CLIs through a shell. `lib/resolve.js` finds each command on `PATH` and:
+
+- for npm-installed CLIs (`gemini.cmd`, `codex.cmd`, `claude.cmd`), reads the `.cmd` shim and runs its JavaScript entry point with `node` directly;
+- for `.exe` files (the native Claude Code installer, `blender.exe`), runs them directly;
+- for any other `.bat`/`.cmd`, falls back to `cmd.exe /d /s /c` with every argument escaped.
+
+Prompts are sent on stdin, so quotes, `&`, `%` and non-English text in a topic can't break the command line. **Stop** ends the whole process tree with `taskkill /T /F`. To use a CLI that isn't on `PATH`, put its full path in the agent's `bin` in `studio.config.json`. The first line of every run in the feed (`via node-shim: …` or `via native: …`) shows exactly what was started.
 
 ## How it works
 
 | Step | Agent | Reads | Writes |
 |------|-------|-------|--------|
 | Research | `gemini` | topic + rules.md | research.md |
-| Script | `codex exec` | research.md + rules.md | script.md |
+| Script | `codex exec`, or `gemini` | research.md + rules.md | script.md |
 | Build | `claude -p` | script.md + rules.md | build_scene.py, scene.blend, sheet.jpg |
 | QA | `gemini` (`@sheet.jpg`) | sheet.jpg + script.md | qa.md |
 | Send Fixes | `claude -p --continue` | qa.md | new sheet.jpg |

@@ -11,13 +11,22 @@ const ROOT = __dirname;
 const PROJECTS = path.join(ROOT, 'projects');
 const CHANNELS_DIR = path.join(ROOT, 'channels');
 const PROMPTS = path.join(ROOT, 'prompts');
-const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'studio.config.json'), 'utf8'));
+const CONFIG_FILE = path.join(ROOT, 'studio.config.json');
+const config = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+config.scriptAgent = config.scriptAgent || 'auto';
 const PORT = Number(process.env.PORT || config.port || 3456);
 const CHANNELS = JSON.parse(fs.readFileSync(path.join(CHANNELS_DIR, 'channels.json'), 'utf8'));
 const EDITABLE = new Set(['research.md', 'script.md', 'qa.md', 'rules.md']);
 const STEPS = ['research', 'script', 'build', 'qa', 'render'];
 
 fs.mkdirSync(PROJECTS, { recursive: true });
+
+// Step 2 uses Codex when it is installed and logged in, otherwise Gemini.
+// "gemini" or "codex" in studio.config.json forces one.
+function resolveScriptAgent(status) {
+  if (config.scriptAgent === 'gemini' || config.scriptAgent === 'codex') return config.scriptAgent;
+  return status && status.codex && status.codex.state === 'ok' ? 'codex' : 'gemini';
+}
 
 // ---------- doctor mode ----------
 if (process.argv.includes('--doctor')) {
@@ -29,6 +38,7 @@ if (process.argv.includes('--doctor')) {
     if (!a.installed) console.log(`         install: ${a.install}`);
     if (a.state !== 'ok') console.log(`         login:   ${a.login}`);
   }
+  console.log(`script writer: ${config.scriptAgent} -> ${resolveScriptAgent(s)}`);
   console.log(`${s.blender.installed ? 'OK      ' : 'MISSING '} blender ${s.blender.path || '(set blenderPath in studio.config.json)'}`);
   process.exit(0);
 }
@@ -111,8 +121,10 @@ async function runAgent(slug, agent, prompt, opts = {}) {
     onLine: (stream, text) => log(slug, agent, stream, text),
   });
   log(slug, agent, 'meta', `$ ${r.argv.join(' ')}   (cwd ${dir})`);
-  running[slug][agent] = r.child;
+  if (r.child) running[slug][agent] = r.child;
   broadcast({ type: 'project', project: publicProject(loadProject(slug)) });
+  if (!r.child) return r.done;
+  log(slug, agent, 'meta', `  via ${r.via}`);
   const res = await r.done;
   delete running[slug][agent];
   log(slug, agent, 'meta', `exit ${res.code}`);
@@ -152,15 +164,28 @@ async function runStep(slug, step) {
   }
   if (step === 'script') {
     need('research.md', 'Research');
+    const writer = resolveScriptAgent(getStatus());
+    if (writer === 'codex' && getStatus().codex.state === 'missing') {
+      throw Object.assign(new Error('Codex is not installed. Run: npm install -g @openai/codex  (or switch the script writer to Gemini)'), { status: 400 });
+    }
     setStep(p, 'script', 'running');
-    const out = path.join(dir, '.codex-last.md');
-    try { fs.unlinkSync(out); } catch { /* none */ }
-    const res = await runAgent(slug, 'codex', template('script', vars), { lastMessageFile: '.codex-last.md' });
-    const text = read(out).trim();
-    if (res.code !== 0 || !text) return fail('Script failed: see the Codex tab.');
+    let text = '';
+    let res;
+    if (writer === 'codex') {
+      const out = path.join(dir, '.codex-last.md');
+      try { fs.unlinkSync(out); } catch { /* none */ }
+      res = await runAgent(slug, 'codex', template('script', vars), { lastMessageFile: '.codex-last.md' });
+      text = read(out).trim();
+    } else {
+      res = await runAgent(slug, 'gemini', template('script', vars));
+      text = res.finalText;
+    }
+    if (res.code !== 0 || !text) return fail(`Script failed: see the ${writer === 'codex' ? 'Codex' : 'Gemini'} tab.`);
     backup(path.join(dir, 'script.md'));
     fs.writeFileSync(path.join(dir, 'script.md'), text + '\n');
-    return setStep(loadProject(slug), 'script', 'done');
+    const q = loadProject(slug);
+    q.scriptWriter = writer;
+    return setStep(q, 'script', 'done');
   }
   if (step === 'build' || step === 'fix') {
     need('script.md', 'Script');
@@ -212,9 +237,24 @@ const h = (fn) => async (req, res) => {
 };
 
 let statusCache = null;
-app.get('/api/status', h((req) => {
-  if (!statusCache || req.query.refresh) statusCache = { ...agents.detectAll(config), checkedAt: Date.now() };
+function getStatus(refresh) {
+  if (!statusCache || refresh) statusCache = { ...agents.detectAll(config), checkedAt: Date.now() };
   return statusCache;
+}
+app.get('/api/status', h((req) => {
+  const s = getStatus(!!req.query.refresh);
+  return { ...s, scriptAgent: { setting: config.scriptAgent, using: resolveScriptAgent(s) } };
+}));
+
+app.put('/api/settings', h((req) => {
+  const v = req.body && req.body.scriptAgent;
+  if (!['auto', 'gemini', 'codex'].includes(v)) throw Object.assign(new Error('scriptAgent must be auto, gemini or codex'), { status: 400 });
+  config.scriptAgent = v;
+  const onDisk = JSON.parse(read(CONFIG_FILE, '{}'));
+  onDisk.scriptAgent = v;
+  fs.writeFileSync(CONFIG_FILE, JSON.stringify(onDisk, null, 2) + '\n');
+  broadcast({ type: 'settings' });
+  return { setting: v, using: resolveScriptAgent(getStatus()) };
 }));
 
 app.get('/api/channels', h(() => CHANNELS));
@@ -329,10 +369,10 @@ server.on('upgrade', (req, socket, head) => {
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Studio running on http://localhost:${PORT}`);
-  const s = agents.detectAll(config);
-  statusCache = { ...s, checkedAt: Date.now() };
+  const s = getStatus(true);
   for (const n of ['gemini', 'codex', 'claude']) {
     const a = s[n];
-    console.log(`  ${n.padEnd(7)} ${a.state === 'ok' ? 'ready' : a.state === 'nologin' ? 'installed, not logged in' : 'not installed'}`);
+    console.log(`  ${n.padEnd(7)} ${a.state === 'ok' ? 'ready' : a.state === 'nologin' ? 'installed, not logged in' : 'not installed'}${a.path ? '  ' + a.path : ''}`);
   }
+  console.log(`  script writer: ${resolveScriptAgent(s)}${config.scriptAgent === 'auto' ? ' (auto)' : ''}`);
 });

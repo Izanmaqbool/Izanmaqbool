@@ -1,6 +1,8 @@
 // Detects the three CLIs and runs them as child processes.
 // Prompts always go in on stdin, so quoting on Windows never mangles them.
 const { spawn, spawnSync } = require('child_process');
+const { StringDecoder } = require('string_decoder');
+const { resolveCommand } = require('./resolve');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -54,15 +56,16 @@ function isLoggedIn(name) {
 }
 
 function which(bin) {
-  const r = spawnSync(IS_WIN ? 'where' : 'which', [bin], { encoding: 'utf8' });
-  if (r.status !== 0) return null;
-  return r.stdout.split(/\r?\n/).find(Boolean) || null;
+  const r = resolveCommand(bin);
+  return r ? r.resolved : null;
 }
 
 function version(bin) {
+  const r = resolveCommand(bin, ['--version']);
+  if (!r) return null;
   try {
-    const r = spawnSync(bin, ['--version'], { encoding: 'utf8', shell: IS_WIN, timeout: 15000 });
-    return (r.stdout || r.stderr || '').trim().split(/\r?\n/)[0] || null;
+    const out = spawnSync(r.file, r.args, { ...r.options, encoding: 'utf8', timeout: 20000, input: '' });
+    return (out.stdout || out.stderr || '').trim().split(/\r?\n/)[0] || null;
   } catch { return null; }
 }
 
@@ -85,11 +88,6 @@ function detectAll(config) {
   const bl = which(config.blenderPath) || (fs.existsSync(config.blenderPath) ? config.blenderPath : null);
   out.blender = { installed: !!bl, path: bl };
   return out;
-}
-
-function q(a) {
-  // Only matters with shell:true on Windows (needed for npm .cmd shims).
-  return IS_WIN && /[\s&|<>^"]/.test(a) ? `"${a.replace(/"/g, '""')}"` : a;
 }
 
 // Build argv for each agent. `mode` lets Claude continue its last session.
@@ -154,20 +152,27 @@ function claudeLine(line) {
 function run(name, config, { cwd, prompt, opts = {}, onLine }) {
   const bin = config.agents[name].bin;
   const args = buildArgs(name, config, opts);
-  const child = spawn(bin, IS_WIN ? args.map(q) : args, {
+  const cmd = resolveCommand(bin, args);
+  if (!cmd) {
+    onLine('stderr', `${bin} was not found on PATH. Install it, or set its full path as "bin" in studio.config.json.`);
+    return { child: null, done: Promise.resolve({ code: -1, stdout: '', finalText: '' }), argv: [bin, ...args] };
+  }
+  const child = spawn(cmd.file, cmd.args, {
+    ...cmd.options,
     cwd,
-    shell: IS_WIN,
-    env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', CI: '1' },
-    windowsHide: true,
+    shell: false,
+    env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' },
   });
 
   let stdout = '';
   let finalText = '';
   const bufs = { stdout: '', stderr: '' };
+  // A chunk can end in the middle of a multi-byte UTF-8 character.
+  const dec = { stdout: new StringDecoder('utf8'), stderr: new StringDecoder('utf8') };
   const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 
   function feed(stream, chunk) {
-    bufs[stream] += strip(chunk.toString('utf8'));
+    bufs[stream] += strip(dec[stream].write(chunk));
     let i;
     while ((i = bufs[stream].indexOf('\n')) >= 0) {
       const line = bufs[stream].slice(0, i).replace(/\r$/, '');
@@ -202,11 +207,17 @@ function run(name, config, { cwd, prompt, opts = {}, onLine }) {
       resolve({ code: -1, stdout, finalText });
     });
     child.on('close', (code) => {
-      for (const s of ['stdout', 'stderr']) if (bufs[s]) emit(s, bufs[s]);
-      resolve({ code, stdout, finalText: name === 'claude' ? finalText : stdout.trim() });
+      for (const s of ['stdout', 'stderr']) { bufs[s] += dec[s].end(); if (bufs[s]) emit(s, bufs[s]); }
+      resolve({ code, stdout, finalText: name === 'claude' ? finalText : cleanOutput(stdout) });
     });
   });
-  return { child, done, argv: [bin, ...args] };
+  return { child, done, argv: [bin, ...args], via: `${cmd.kind}: ${cmd.file}${cmd.kind === 'node-shim' ? ' ' + cmd.args[0] : ''}` };
+}
+
+// Gemini prints a few status lines on stdout before the answer.
+function cleanOutput(text) {
+  const noise = /^(Loaded cached credentials\.?|Data collection is disabled\.?|\[(DEBUG|INFO|WARN)\].*|.*YOLO mode is enabled.*)$/;
+  return text.split(/\r?\n/).filter((l) => !noise.test(l.trim())).join('\n').trim();
 }
 
 function kill(child) {
@@ -215,4 +226,4 @@ function kill(child) {
   else child.kill('SIGTERM');
 }
 
-module.exports = { detectAll, run, kill, INSTALL, IS_WIN };
+module.exports = { detectAll, run, kill, cleanOutput, INSTALL, IS_WIN };

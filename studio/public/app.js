@@ -4,7 +4,7 @@ const AGENTS = ['gemini', 'codex', 'claude', 'studio'];
 const AGENT_NAME = { gemini: 'Gemini', codex: 'Codex', claude: 'Claude', studio: 'Studio' };
 const STAGES = [
   { key: 'research', label: 'Research', agent: 'Gemini' },
-  { key: 'script', label: 'Script', agent: 'Codex' },
+  { key: 'script', label: 'Script', agent: 'Gemini or Codex' },
   { key: 'buildqa', label: 'Build & QA', agent: 'Claude + Gemini' },
   { key: 'render', label: 'Render', agent: 'Claude' },
 ];
@@ -20,6 +20,8 @@ const S = {
   stage: null,
   feedAgent: 'gemini',
   logs: { gemini: '', codex: '', claude: '', studio: '' },
+  status: null,
+  scriptUsing: 'gemini',
 };
 
 async function api(method, url, body) {
@@ -38,14 +40,18 @@ function flash(msg) { $('runHint').textContent = msg; }
 async function loadStatus(refresh) {
   $('cliList').innerHTML = '<div class="muted small" style="padding:3px 6px">checking…</div>';
   const s = await api('GET', '/api/status' + (refresh ? '?refresh=1' : ''));
+  S.status = s;
+  applyScriptAgent(s.scriptAgent);
   const label = { ok: 'ready', nologin: 'not logged in', missing: 'missing' };
   $('cliList').innerHTML = '';
   for (const n of ['gemini', 'codex', 'claude']) {
     const a = s[n];
+    // Codex is optional: Gemini writes the script when it is missing.
+    const optional = n === 'codex' && a.state !== 'ok' && s.scriptAgent.using === 'gemini';
     const row = document.createElement('div');
     row.className = 'cli';
-    row.title = a.path ? `${a.path}\n${a.version || ''}` : 'not found on PATH';
-    row.innerHTML = `<i class="dot ${a.state}"></i><span class="label">${n}</span><span class="state">${label[a.state]}</span>`;
+    row.title = a.path ? `${a.path}\n${a.version || ''}` : optional ? 'Optional. Gemini writes the script until Codex is installed.' : 'not found on PATH';
+    row.innerHTML = `<i class="dot ${optional ? 'optional' : a.state}"></i><span class="label">${n}</span><span class="state">${optional ? 'optional' : label[a.state]}</span>`;
     $('cliList').appendChild(row);
     if (a.state !== 'ok') {
       const help = document.createElement('div');
@@ -60,6 +66,18 @@ async function loadStatus(refresh) {
   b.title = s.blender.path || 'Set blenderPath in studio.config.json';
   b.innerHTML = `<i class="dot ${s.blender.installed ? 'ok' : 'missing'}"></i><span class="label">blender</span><span class="state">${s.blender.installed ? 'found' : 'not found'}</span>`;
   $('cliList').appendChild(b);
+}
+function applyScriptAgent(sa) {
+  if (!sa) return;
+  S.scriptUsing = sa.using;
+  const codex = S.status && S.status.codex;
+  const sel = $('scriptAgent');
+  sel.value = sa.setting;
+  sel.querySelector('[value=auto]').textContent = `Auto (${sa.using === 'codex' ? 'Codex' : 'Gemini'})`;
+  const missing = codex && codex.state === 'missing';
+  sel.querySelector('[value=codex]').textContent = missing ? 'Codex (not installed)' : codex && codex.state === 'nologin' ? 'Codex (not logged in)' : 'Codex';
+  sel.querySelector('[value=codex]').disabled = !!missing && sa.setting !== 'codex';
+  if (S.project) renderProject();
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -141,7 +159,7 @@ function stepFor(stage, p) {
 }
 const STEP_TEXT = {
   research: 'Gemini researches the topic with your channel rules and writes research.md.',
-  script: 'Codex reads research.md and rules, and writes a 35–40 s script.md.',
+  script: '{writer} reads research.md and rules, and writes a 35–40 s script.md.',
   build: 'Claude reads script.md, builds the Blender scene and renders sheet.jpg.',
   qa: 'Gemini looks at sheet.jpg and lists visual bugs in qa.md.',
   render: 'Claude renders the full animation to final.mp4.',
@@ -161,7 +179,7 @@ function renderProject() {
     li.className = `${state} ${stage === st.key ? 'selected' : ''}`;
     const mark = { done: 'done', running: 'running…', error: 'failed', built: 'built', idle: '' }[state];
     li.innerHTML = `<span class="num">${i + 1}.</span><span>${st.label}</span><span class="st">${mark}</span>`;
-    li.title = st.agent;
+    li.title = st.key === 'script' ? AGENT_NAME[S.scriptUsing] : st.agent;
     li.onclick = () => { S.stage = st.key; renderProject(); };
     $('progress').appendChild(li);
   });
@@ -171,7 +189,7 @@ function renderProject() {
   $('runStep').textContent = STEP_LABEL[step];
   $('runStep').disabled = p.running.includes(agentFor(step));
   $('stopAll').classList.toggle('hidden', !busy);
-  flash(busy ? `Running: ${p.running.map((a) => AGENT_NAME[a]).join(', ')}. Live output is in the feed.` : STEP_TEXT[step]);
+  flash(busy ? `Running: ${p.running.map((a) => AGENT_NAME[a]).join(', ')}. Live output is in the feed.` : STEP_TEXT[step].replace('{writer}', AGENT_NAME[S.scriptUsing]));
 
   // sheet
   if (p.sheet) {
@@ -195,7 +213,7 @@ function renderProject() {
 
   for (const b of $('feedTabs').querySelectorAll('.tab')) b.classList.toggle('running', p.running.includes(b.dataset.agent));
 }
-function agentFor(step) { return { research: 'gemini', script: 'codex', build: 'claude', qa: 'gemini', render: 'claude', fix: 'claude' }[step]; }
+function agentFor(step) { return { research: 'gemini', script: S.scriptUsing, build: 'claude', qa: 'gemini', render: 'claude', fix: 'claude' }[step]; }
 
 async function run(step) {
   const p = S.project;
@@ -280,6 +298,7 @@ function connect() {
         refreshFiles().then(renderProject);
       }
     }
+    if (m.type === 'settings') loadStatus(false);
     if (m.type === 'error' && S.project && m.slug === S.project.slug) flash(m.message);
   };
   ws.onclose = () => setTimeout(connect, 1500);
@@ -358,6 +377,13 @@ $('rulesDialog').addEventListener('close', async () => {
 });
 
 $('refreshStatus').onclick = () => loadStatus(true);
+$('scriptAgent').onchange = async () => {
+  try {
+    const sa = await api('PUT', '/api/settings', { scriptAgent: $('scriptAgent').value });
+    applyScriptAgent(sa);
+    loadStatus(false);
+  } catch (e) { flash(e.message); }
+};
 
 (async function init() {
   connect();

@@ -47,6 +47,14 @@
           <div id="projName" class="proj-name"></div>
           <div id="projPath" class="muted mono small"></div>
         </div>
+        <label class="writer muted small" title="Which CLI writes script.md in Step 2">
+          Script writer
+          <select id="scriptAgent" class="input select-sm">
+            <option value="auto">Auto</option>
+            <option value="gemini">Gemini</option>
+            <option value="codex">Codex</option>
+          </select>
+        </label>
       </header>
 
       <ol id="progress" class="progress"></ol>

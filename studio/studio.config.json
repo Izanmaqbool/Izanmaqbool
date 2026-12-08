@@ -1,6 +1,7 @@
 {
   "port": 3456,
   "blenderPath": "blender",
+  "scriptAgent": "auto",
   "agents": {
     "gemini": {
       "bin": "gemini",
@@ -9,12 +10,21 @@
     },
     "codex": {
       "bin": "codex",
-      "extraArgs": ["--skip-git-repo-check"]
+      "extraArgs": [
+        "--skip-git-repo-check"
+      ]
     },
     "claude": {
       "bin": "claude",
       "permissionMode": "acceptEdits",
-      "allowedTools": ["Bash", "Read", "Write", "Edit", "Glob", "Grep"],
+      "allowedTools": [
+        "Bash",
+        "Read",
+        "Write",
+        "Edit",
+        "Glob",
+        "Grep"
+      ],
       "extraArgs": []
     }
   }
