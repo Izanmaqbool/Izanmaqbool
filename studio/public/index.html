@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Studio</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div id="app" class="app">
+
+  <!-- Left sidebar -->
+  <aside class="sidebar">
+    <div class="brand">Studio</div>
+
+    <div class="section-label">Channel</div>
+    <div id="channels" class="channels"></div>
+    <button id="editRules" class="link-btn">Edit channel rules.md</button>
+
+    <div class="section-label row">
+      <span>Projects</span>
+    </div>
+    <div id="projects" class="projects"></div>
+    <button id="newVideo" class="btn btn-block">+ New Video</button>
+
+    <div class="cli-status">
+      <div class="section-label row">
+        <span>CLIs</span>
+        <button id="refreshStatus" class="link-btn small" title="Check again">recheck</button>
+      </div>
+      <div id="cliList"></div>
+    </div>
+  </aside>
+
+  <!-- Center workspace -->
+  <main class="workspace">
+    <div id="empty" class="empty">
+      <div>
+        <p class="muted">No video open.</p>
+        <button class="btn" onclick="document.getElementById('newVideo').click()">+ New Video</button>
+      </div>
+    </div>
+
+    <div id="work" class="work hidden">
+      <header class="work-head">
+        <div>
+          <div id="projName" class="proj-name"></div>
+          <div id="projPath" class="muted mono small"></div>
+        </div>
+      </header>
+
+      <ol id="progress" class="progress"></ol>
+
+      <div class="topic-row">
+        <input id="topic" class="input" placeholder="Topic, e.g. How the M2 Browning's headspace works" autocomplete="off">
+        <button id="runStep" class="btn btn-primary">Run Step</button>
+        <button id="stopAll" class="btn hidden">Stop</button>
+      </div>
+      <div id="runHint" class="muted small hint"></div>
+
+      <section class="panel">
+        <div class="tabs" id="docTabs">
+          <button data-file="research.md" class="tab active">research.md</button>
+          <button data-file="script.md" class="tab">script.md</button>
+          <button data-file="qa.md" class="tab">qa.md</button>
+          <button data-file="rules.md" class="tab">rules.md</button>
+          <span class="tabs-spacer"></span>
+          <span id="saveState" class="muted small"></span>
+          <button id="saveDoc" class="btn btn-sm">Save</button>
+        </div>
+        <textarea id="doc" class="doc mono" spellcheck="false" placeholder="Empty. Run the step, or write here."></textarea>
+      </section>
+
+      <section class="panel sheet-panel">
+        <div class="panel-head">
+          <span>sheet.jpg</span>
+          <span id="sheetMeta" class="muted small mono"></span>
+        </div>
+        <div id="sheetBox" class="sheet-box">
+          <div class="muted small">The contact sheet appears here as soon as Claude writes sheet.jpg.</div>
+        </div>
+        <div class="sheet-actions">
+          <button id="btnQa" class="btn" disabled>Send to Gemini for QA</button>
+          <button id="btnFix" class="btn" disabled>Send Fixes to Claude</button>
+          <span class="tabs-spacer"></span>
+          <button id="btnRender" class="btn btn-primary" disabled>Approve &amp; Start Full Render</button>
+        </div>
+        <div id="finalMeta" class="muted small mono final-meta"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Right panel: live agent feed -->
+  <aside id="feed" class="feed">
+    <div class="feed-head">
+      <button id="toggleFeed" class="icon-btn" title="Collapse">⟩</button>
+      <span class="feed-title">Agent feed</span>
+    </div>
+    <div class="feed-body">
+      <div class="tabs" id="feedTabs">
+        <button data-agent="gemini" class="tab active">Gemini<i class="run-dot"></i></button>
+        <button data-agent="codex" class="tab">Codex<i class="run-dot"></i></button>
+        <button data-agent="claude" class="tab">Claude<i class="run-dot"></i></button>
+        <button data-agent="studio" class="tab">Studio<i class="run-dot"></i></button>
+        <span class="tabs-spacer"></span>
+        <button id="clearFeed" class="link-btn small">clear</button>
+      </div>
+      <pre id="log" class="log mono"></pre>
+      <form id="steer" class="steer">
+        <input id="steerText" class="input mono" placeholder="Message Gemini…" autocomplete="off">
+        <button class="btn btn-sm" type="submit">Send</button>
+        <button id="stopAgent" class="btn btn-sm" type="button">Stop</button>
+      </form>
+    </div>
+  </aside>
+</div>
+
+<dialog id="newDialog" class="dialog">
+  <form method="dialog" id="newForm">
+    <div class="dialog-title">New video</div>
+    <label class="field"><span>Name</span><input id="newName" class="input" required placeholder="m2-headspace"></label>
+    <label class="field"><span>Topic</span><input id="newTopic" class="input" placeholder="What the video is about"></label>
+    <label class="field"><span>Channel</span><select id="newChannel" class="input"></select></label>
+    <div class="dialog-actions">
+      <button value="cancel" formnovalidate class="btn">Cancel</button>
+      <button id="createBtn" value="create" class="btn btn-primary">Create</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="rulesDialog" class="dialog dialog-wide">
+  <form method="dialog">
+    <div class="dialog-title">channels/<span id="rulesChannel"></span>/rules.md</div>
+    <p class="muted small">New projects copy these rules. To change one project, edit its rules.md tab instead.</p>
+    <textarea id="rulesText" class="doc mono rules-text" spellcheck="false"></textarea>
+    <div class="dialog-actions">
+      <button value="cancel" class="btn">Close</button>
+      <button id="saveRules" value="save" class="btn btn-primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/app.js"></script>
+</body>
+</html>

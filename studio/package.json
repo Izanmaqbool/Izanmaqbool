@@ -1,0 +1,16 @@
+{
+  "name": "studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local studio that runs Gemini CLI, Codex CLI and Claude Code CLI as a 4-step video pipeline.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "doctor": "node server.js --doctor"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}
